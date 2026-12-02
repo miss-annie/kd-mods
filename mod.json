@@ -1,0 +1,14 @@
+{
+	"modname": "Mistress Annie's Mods",
+	"moddesc": "Custom mod for Kinky Dungeon",
+	"author": "Mistress Annie",
+	"modbuild": "1.0.0",
+	"gamemajor": -1,
+	"gameminor": -1,
+	"gamepatch_min": -1,
+	"gamepatch_max": -1,
+	"priority": 10,
+	"fileorder": [
+		"init.js"
+	]
+}
