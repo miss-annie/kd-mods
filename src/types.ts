@@ -27,7 +27,9 @@ export interface BondageChannel {
 	lockType: string;
 	faction?: string;
 	keep?: boolean;
-	source?: 'combat' | 'guard' | 'uniform' | 'self' | 'npc';
+	source?: 'combat' | 'guard' | 'uniform' | 'self' | 'npc' | 'living';
+	livingName?: string;
+	sourceCollarName?: string;
 	paused: boolean;
 	advancedThisTurn?: boolean;
 	stalledTurns?: number;
@@ -93,6 +95,8 @@ declare global {
 	var KDAddRestraintForce: (...args: any[]) => any;
 	var KinkyDungeonRemoveRestraintSpecific: (...args: any[]) => any;
 	var KinkyDungeonLock: (item: any, lock: string, ...args: any[]) => void;
+	var KDLockableRestraints: (...args: any[]) => any[];
+	var KinkyDungeonPlayerEvasion: (Event?: boolean) => number;
 	var KinkyDungeonIsLockable: (restraint: any) => boolean;
 	var KinkyDungeonGenerateLock: (guaranteed?: boolean, level?: number, curse?: boolean, force?: string, data?: any) => string;
 	var KDRestraint: (item: any) => any;
@@ -255,4 +259,8 @@ declare global {
 	var KinkyDungeonPlayerWeapon: string;
 	var KinkyDungeonWeapons: Record<string, any>;
 	var KDMapData: any;
+	var KDEventMapInventory: Record<string, Record<string, (e: any, item: any, data: any, slot?: string) => void>>;
+	var KDItemDataQuery: (item: any, key: string) => any;
+	var KDItemDataSet: (item: any, key: string, val: any) => void;
+	var KDEntityBuffedStat: (entity: any, stat: string, ...args: any[]) => number;
 }

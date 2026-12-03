@@ -18,7 +18,7 @@ import {
 	stopPlayerChannel,
 	toggleAutoBondage
 } from './playerBondage';
-import { findLivingEnemyById, getActiveChannels } from './progressiveBondage';
+import { findLivingEnemyById, findWornItem, getActiveChannels } from './progressiveBondage';
 import { getAnnieSkills } from './skills';
 import { BondageChannel } from './types';
 import { BondageReadinessLevel, getEnemyBondageReadiness } from './vulnerability';
@@ -309,7 +309,12 @@ export function getIncomingEnemyChannels(): BondageChannel[] {
 	const channels = getActiveChannels();
 	for (const key of Object.keys(channels)) {
 		const ch = channels[key];
-		if (ch && ch.attackerId !== -1 && !findLivingEnemyById(ch.attackerId)) {
+		if (!ch || ch.attackerId === -1) continue;
+		if (ch.source === 'living') {
+			if (!findWornItem(ch.restraintName)) {
+				delete channels[key];
+			}
+		} else if (!findLivingEnemyById(ch.attackerId)) {
 			delete channels[key];
 		}
 	}
@@ -326,8 +331,11 @@ export function getIncomingEnemyChannels(): BondageChannel[] {
 		});
 }
 
-function getEnemyAttackerLabel(attackerId: number): string {
-	return findLivingEnemyById(attackerId)?.Enemy?.name || 'Attacker';
+function getIncomingSourceLabel(ch: BondageChannel): string {
+	if (ch.source === 'living') {
+		return ch.livingName || 'Living Restraint';
+	}
+	return findLivingEnemyById(ch.attackerId)?.Enemy?.name || 'Attacker';
 }
 
 /**
@@ -615,7 +623,7 @@ export function drawIncomingBondageBanner(): void {
 	const barColor = ch.paused ? '#ffaa44' : '#ff5555';
 	drawPanelBox('annieIncomingBondage', x, y, w, h, '#1b1116', borderColor);
 
-	const attackerLabel = getEnemyAttackerLabel(ch.attackerId);
+	const attackerLabel = getIncomingSourceLabel(ch);
 	const restraintLabel = getDisplayRestraintName(ch.restraintName);
 	const moreTag = incoming.length > 1 ? ` (+${incoming.length - 1})` : '';
 	const statusTag = ch.paused ? ' [PAUSED]' : '';
@@ -673,7 +681,7 @@ export function injectAnnieBondageBuffIcon(stats: Record<string, any>): void {
 	if (incoming.length > 0) {
 		const primary = incoming[0];
 		const summary = incoming
-			.map((inc) => `${getEnemyAttackerLabel(inc.attackerId)}: ${getDisplayRestraintName(inc.restraintName)} (${getStageDisplayText(inc)}${inc.paused ? ', Paused' : ''})`)
+			.map((inc) => `${getIncomingSourceLabel(inc)}: ${getDisplayRestraintName(inc.restraintName)} (${getStageDisplayText(inc)}${inc.paused ? ', Paused' : ''})`)
 			.join(' | ');
 		stats.annieIncomingBondage = {
 			text: `Incoming Bondage: ${summary}`,
@@ -685,6 +693,48 @@ export function injectAnnieBondageBuffIcon(stats: Record<string, any>): void {
 			color: primary.paused ? '#ffaa44' : '#ff5555',
 			bgcolor: '#281116'
 		};
+	}
+
+	// Imminent Living Collar spread cue (<= 5 turns remaining and not Disenchanted)
+	if (AnnieConfig.features.progressiveLivingRestraints && typeof KDItemDataQuery === 'function') {
+		const player = typeof KinkyDungeonPlayerEntity !== 'undefined' ? KinkyDungeonPlayerEntity : null;
+		const disenchanted = player && typeof KDEntityBuffedStat === 'function' && KDEntityBuffedStat(player, 'Disenchant') > 0;
+		if (!disenchanted) {
+			const dynList = typeof KinkyDungeonAllRestraintDynamic === 'function'
+				? KinkyDungeonAllRestraintDynamic().map((entry: any) => entry?.item).filter(Boolean)
+				: [];
+			const wornList = dynList.length > 0
+				? dynList
+				: (typeof KinkyDungeonAllRestraint === 'function' ? KinkyDungeonAllRestraint() : []);
+
+			let soonest: { name: string; remaining: number } | null = null;
+			for (const item of wornList) {
+				const def = typeof KDRestraint === 'function' ? (KDRestraint(item) || item) : item;
+				const ev = Array.isArray(def?.events)
+					? def.events.find((e: any) => e?.trigger === 'tick' && e?.type === 'livingRestraints')
+					: null;
+				if (!ev) continue;
+				const timer = KDItemDataQuery(item, 'livingTimer') || 0;
+				const freq = KDItemDataQuery(item, 'livingFreq') || ev.frequencyMax || 60;
+				const remaining = Math.max(0, freq - timer);
+				if (remaining <= 5 && (!soonest || remaining < soonest.remaining)) {
+					soonest = { name: getDisplayRestraintName(item.name, def), remaining };
+				}
+			}
+
+			if (soonest) {
+				stats.annieCollarSpread = {
+					text: `Living Collar (${soonest.name}) is stirring — spreads in ~${soonest.remaining} turn(s)! Remove collar or Disenchant to halt.`,
+					count: soonest.remaining <= 0 ? '!' : `${soonest.remaining}t`,
+					icon: 'restraintblock',
+					countcolor: '#88ccff',
+					category: 'info',
+					priority: 16,
+					color: '#88ccff',
+					bgcolor: '#111c28'
+				};
+			}
+		}
 	}
 }
 
@@ -792,7 +842,7 @@ export function injectRightClickBindingAttacks(menu: any): void {
 		const inRange = dist <= rng;
 		const hasMana = typeof KinkyDungeonHasMana === 'function' ? KinkyDungeonHasMana(manaCost) : true;
 		const title = getDisplaySpellTitle(sp);
-		const costTag = manaCost > 0 ? ` (${Math.round(manaCost * 10) / 10} MP)` : '';
+		const costTag = manaCost > 0 ? ` (${Math.round(manaCost * 10)} MP)` : '';
 		const statusTag = !inRange ? ' [OOR]' : (!hasMana ? ' [No MP]' : '');
 
 		menu.options.push(key);

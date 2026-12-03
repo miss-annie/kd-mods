@@ -59,7 +59,8 @@ export const AnnieConfig = {
 		attemptDecay: true,
 		woundedEnemyBondage: true,
 		rightClickBindAttacks: true,
-		returnBindingsOnKill: true
+		returnBindingsOnKill: true,
+		progressiveLivingRestraints: true
 	},
 
 	// Player-initiated interruptible bondage & Auto-Bondage settings

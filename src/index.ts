@@ -11,8 +11,12 @@ import {
 	clearEnemyChannelsByAttacker,
 	interruptAttackerStage1OnHit,
 	interruptEnemyChannelByRestraint,
+	isBypassingLivingCollarAddHook,
 	processTurnTickChannels,
-	startOrAdvanceChannel
+	startLivingLockChannel,
+	startLivingRestraintChannel,
+	startOrAdvanceChannel,
+	stopTighteningChannelsOnRestraint
 } from './progressiveBondage';
 import { registerModConfig } from './modConfig';
 import {
@@ -42,6 +46,15 @@ import { registerProgressionUI } from './uiProgression';
 
 console.log('[KDAnnieMods] Initializing Progressive Multi-Stage Restraints, Goddess Affinities & Skills Mod...');
 
+function isOneShotLivingRestraint(enemy: any): boolean {
+	if (!enemy?.Enemy) return true;
+	const def = enemy.Enemy;
+	if (def.suicideOnAdd || def.suicideOnLock) return true;
+	if (typeof def.attack === 'string' && def.attack.includes('Suicide')) return true;
+	if (typeof def.specialAttack === 'string' && def.specialAttack.includes('Suicide')) return true;
+	return false;
+}
+
 /**
  * Hook into KDRunBondageResist to intercept instant enemy bondage attacks
  */
@@ -68,8 +81,8 @@ function hookBondageResist(): void {
 		Keep?: boolean,
 		ignoreResist?: number
 	) {
-		// If no restraints to add or block happened, defer to original logic
-		if (!restraintsToAdd || restraintsToAdd.length === 0) {
+		// If no restraints to add or non-entity source, defer to vanilla
+		if (!restraintsToAdd || restraintsToAdd.length === 0 || !enemy?.Enemy) {
 			return originalKDRunBondageResist.apply(this, arguments as any);
 		}
 
@@ -81,6 +94,30 @@ function hookBondageResist(): void {
 
 		// If blocked by player stats/shields, let original function handle text & block
 		if (restraintblock && KDRandom() >= restraintblock) {
+			return originalKDRunBondageResist.apply(this, arguments as any);
+		}
+
+		// Living / suicide-on-bind restraints latch loosely onto one slot (tightness 0) and self-tighten on subsequent turns
+		if (isOneShotLivingRestraint(enemy)) {
+			if (!AnnieConfig.features.progressiveLivingRestraints) {
+				return originalKDRunBondageResist.apply(this, arguments as any);
+			}
+			const targetEntry = restraintsToAdd[0];
+			if (targetEntry && targetEntry.r) {
+				const livingLock = enemy.Enemy.useLock || targetEntry.r.DefaultLock || Lock || '';
+				const started = startLivingRestraintChannel(
+					enemy,
+					KinkyDungeonPlayerEntity,
+					targetEntry.r,
+					livingLock,
+					faction,
+					targetEntry.v,
+					Keep
+				);
+				if (started) {
+					return [targetEntry];
+				}
+			}
 			return originalKDRunBondageResist.apply(this, arguments as any);
 		}
 
@@ -99,6 +136,198 @@ function hookBondageResist(): void {
 	KDRunBondageResist = hooked;
 
 	console.log('[KDAnnieMods] Successfully hooked KDRunBondageResist with progressive channel engine.');
+}
+
+let _pendingLivingLockEnemy: any = null;
+const _handledLivingLockEnemies = new Set<number>();
+let _activeLivingCollarItem: any = null;
+
+/**
+ * Selects which unlocked restraints a living Lock enemy targets:
+ * rolls independently against every unlocked item with probability scaled by player evasion
+ * (higher evasion => lower chance), always guaranteeing at least 1 random target.
+ */
+function selectLivingLockTargets(eligible: any[], fallbackItem: any): any[] {
+	if (!eligible || eligible.length === 0) {
+		return fallbackItem ? [fallbackItem] : [];
+	}
+
+	const randFn = typeof KDRandom === 'function' ? KDRandom : Math.random;
+	const evasionFactor = typeof KinkyDungeonPlayerEvasion === 'function' ? KinkyDungeonPlayerEvasion(false) : 0.75;
+	// KinkyDungeonPlayerEvasion returns 1/(1+eva): lower value = higher evasion, >1 = negative evasion
+	const perItemChance = Math.max(0.10, Math.min(0.85, 0.55 * evasionFactor));
+
+	const selected: any[] = [];
+	for (const item of eligible) {
+		if (randFn() < perItemChance) {
+			selected.push(item);
+		}
+	}
+
+	if (selected.length === 0) {
+		selected.push(eligible[Math.floor(randFn() * eligible.length)]);
+	}
+
+	logDebug(`Living Lock target selection: ${selected.length}/${eligible.length} chosen (evasionFactor=${evasionFactor.toFixed(2)}, chance=${Math.round(perItemChance * 100)}%)`);
+	return selected;
+}
+
+/**
+ * Hooks KinkyDungeonGenerateLock & KinkyDungeonLock so living Lock enemies (suicideOnLock)
+ * roll per unlocked item scaled by player evasion (min 1) progressively, and locking any loose restraint
+ * stops it from tightening further.
+ */
+function hookLivingLocks(): void {
+	if (typeof KinkyDungeonGenerateLock === 'function' && !(KinkyDungeonGenerateLock as any)._kdAnnieLockGenWrapped) {
+		const origGenLock = KinkyDungeonGenerateLock;
+		const wrappedGenLock = function(guaranteed?: boolean, level?: number, curse?: boolean, force?: string, data?: any): string {
+			if (data?.enemy?.Enemy?.suicideOnLock) {
+				_pendingLivingLockEnemy = data.enemy;
+			}
+			return origGenLock.apply(this, arguments as any);
+		};
+		(wrappedGenLock as any)._kdAnnieLockGenWrapped = true;
+		KinkyDungeonGenerateLock = wrappedGenLock;
+	}
+
+	if (typeof KinkyDungeonLock === 'function' && !(KinkyDungeonLock as any)._kdAnnieLockWrapped) {
+		const origLock = KinkyDungeonLock;
+		const wrappedLock = function(item: any, lock: string): void {
+			const lockEnemy = _pendingLivingLockEnemy;
+			_pendingLivingLockEnemy = null;
+
+			if (_activeLivingCollarItem && AnnieConfig.features.progressiveLivingRestraints && lock && item) {
+				const collarLabel = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(_activeLivingCollarItem) : _activeLivingCollarItem.name;
+				if (startLivingLockChannel(null, KinkyDungeonPlayerEntity, item, lock, {
+					sourceCollarName: _activeLivingCollarItem.name,
+					livingName: collarLabel
+				})) {
+					return;
+				}
+			}
+
+			if (lockEnemy && lockEnemy.Enemy?.suicideOnLock && lock) {
+				const eid = typeof lockEnemy.id === 'number' ? lockEnemy.id : -99;
+				// Handle vanilla's Lock loop once per Lock enemy using evasion-scaled per-item selection (min 1)
+				if (_handledLivingLockEnemies.has(eid)) {
+					return;
+				}
+				_handledLivingLockEnemies.add(eid);
+
+				const eligible = typeof KDLockableRestraints === 'function'
+					? (KDLockableRestraints(true, true)?.filter((r: any) => r && !r.lock) || [])
+					: (item && !item.lock ? [item] : []);
+				const targets = selectLivingLockTargets(eligible, item);
+
+				for (const chosen of targets) {
+					if (AnnieConfig.features.progressiveLivingRestraints) {
+						if (startLivingLockChannel(lockEnemy, KinkyDungeonPlayerEntity, chosen, lock)) {
+							continue;
+						}
+					}
+
+					origLock.call(this, chosen, lock);
+					if (chosen && (chosen.tightness || 0) <= 1) {
+						const stopped = stopTighteningChannelsOnRestraint(chosen);
+						if (stopped > 0 && typeof KinkyDungeonSendTextMessage === 'function') {
+							const rName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(chosen) : chosen.name;
+							KinkyDungeonSendTextMessage(5, `The ${lock} lock clicks shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
+						}
+					}
+				}
+				return;
+			}
+
+			origLock.apply(this, arguments as any);
+
+			// Locking any loose restraint (tightness <= 1) halts active tightening channels on it
+			if (lock && item && (item.tightness || 0) <= 1) {
+				const stopped = stopTighteningChannelsOnRestraint(item);
+				if (stopped > 0 && typeof KinkyDungeonSendTextMessage === 'function') {
+					const rName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(item) : item.name;
+					KinkyDungeonSendTextMessage(5, `The ${lock} lock clicks shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
+				}
+			}
+		};
+		(wrappedLock as any)._kdAnnieLockWrapped = true;
+		KinkyDungeonLock = wrappedLock;
+	}
+}
+
+/**
+ * Hooks Living Collar tick spread/lock events so collars spread loosely into progressive living channels,
+ * scale spread pacing by Escape Mastery + Material Goddess affinity, and link channels to the collar.
+ */
+function hookLivingCollars(): void {
+	if (typeof KinkyDungeonAddRestraintIfWeaker === 'function' && !(KinkyDungeonAddRestraintIfWeaker as any)._kdAnnieCollarAddWrapped) {
+		const origAdd = KinkyDungeonAddRestraintIfWeaker;
+		const wrappedAdd = function(
+			restraint: any,
+			_tightness?: number,
+			_bypass?: boolean,
+			lock?: string,
+			keep?: boolean,
+			_trapped?: boolean,
+			_events?: any,
+			faction?: string
+		): any {
+			if (_activeLivingCollarItem && AnnieConfig.features.progressiveLivingRestraints && !isBypassingLivingCollarAddHook() && restraint) {
+				const collarLabel = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(_activeLivingCollarItem) : _activeLivingCollarItem.name;
+				const resolvedLock = lock || restraint.DefaultLock || '';
+				if (startLivingRestraintChannel(
+					null,
+					KinkyDungeonPlayerEntity,
+					restraint,
+					resolvedLock,
+					faction,
+					undefined,
+					keep,
+					{ sourceCollarName: _activeLivingCollarItem.name, livingName: collarLabel }
+				)) {
+					return 1;
+				}
+			}
+			return origAdd.apply(this, arguments as any);
+		};
+		(wrappedAdd as any)._kdAnnieCollarAddWrapped = true;
+		KinkyDungeonAddRestraintIfWeaker = wrappedAdd;
+	}
+
+	if (typeof KDEventMapInventory !== 'undefined' && KDEventMapInventory?.tick?.livingRestraints && !(KDEventMapInventory.tick.livingRestraints as any)._kdAnnieCollarWrapped) {
+		const origLiving = KDEventMapInventory.tick.livingRestraints;
+		const wrappedLiving = function(e: any, item: any, data: any, slot?: string): void {
+			if (!AnnieConfig.features.progressiveLivingRestraints) {
+				origLiving.call(this, e, item, data, slot);
+				return;
+			}
+			const prevTimer = typeof KDItemDataQuery === 'function' ? (KDItemDataQuery(item, 'livingTimer') || 0) : 0;
+			_activeLivingCollarItem = item;
+			try {
+				origLiving.call(this, e, item, data, slot);
+			} finally {
+				_activeLivingCollarItem = null;
+			}
+
+			// If the collar just fired (timer reset to 0), adjust its next spread cadence via Escape Mastery + Goddess affinity
+			if (typeof KDItemDataQuery === 'function' && typeof KDItemDataSet === 'function') {
+				const newTimer = KDItemDataQuery(item, 'livingTimer') || 0;
+				const baseFreq = KDItemDataQuery(item, 'livingFreq');
+				if (prevTimer > 0 && newTimer === 0 && typeof baseFreq === 'number' && baseFreq > 0 && baseFreq < 100) {
+					const skills = getAnnieSkills();
+					const affinity = getRestraintGoddessAffinity(item);
+					const escapeFactor = 1 + Math.max(0, (skills.escapeLevel || 1) - 1) * 0.03;
+					const divineFactor = 1 + affinity.dndMod * 0.08;
+					const minF = Math.max(6, Math.round((e?.frequencyMin || 10) * 0.75));
+					const maxF = Math.round((e?.frequencyMax || 60) * 1.5);
+					const adjusted = Math.max(minF, Math.min(maxF, Math.round(baseFreq * escapeFactor * divineFactor)));
+					KDItemDataSet(item, 'livingFreq', adjusted);
+					logDebug(`Living collar [${item?.name}] next spread cadence adjusted: ${baseFreq} -> ${adjusted} turns`);
+				}
+			}
+		};
+		(wrappedLiving as any)._kdAnnieCollarWrapped = true;
+		KDEventMapInventory.tick.livingRestraints = wrappedLiving;
+	}
 }
 
 /**
@@ -139,6 +368,11 @@ function handlePerksStruggleCalc(data: any): void {
 	bonus += affinity.dndMod * 0.015;
 	bonus += mindset.desperateStruggleBonus * 0.02;
 	bonus += getMaterialMasteryTier(data.restraint) * 0.015;
+
+	// 4. Locked-loose bonus: a restraint locked at tightness 0 stays slack and is easier to slip out of
+	if (data.restraint.lock && (data.restraint.tightness || 0) === 0) {
+		bonus += 0.12;
+	}
 
 	data.escapeChance = Math.max(0.01, data.escapeChance + bonus);
 }
@@ -327,6 +561,8 @@ function registerGameplayEventListeners(): void {
 }
 
 function handleWorldTick(): void {
+	_pendingLivingLockEnemy = null;
+	_handledLivingLockEnemies.clear();
 	processPlayerBondageTick();
 	processTurnTickChannels();
 	advanceActivePlayerChannelsOnTick();
@@ -335,6 +571,8 @@ function handleWorldTick(): void {
 function initializeModHooks(): void {
 	registerModConfig();
 	hookBondageResist();
+	hookLivingLocks();
+	hookLivingCollars();
 	hookPlayerBondageInputs();
 	registerPrisonMechanics();
 	getAnnieSkills();

@@ -19,6 +19,7 @@ const MOD_CONFIG_TEXTS: Record<string, string> = {
 	KDModButtonannieWoundedEnemyBondage: 'Wounded Enemy Tying (<=50% HP)',
 	KDModButtonannieRightClickBindAttacks: 'Right-Click Binding Attacks Menu',
 	KDModButtonannieReturnBindingsOnKill: 'Return Bindings as Loot on Kill',
+	KDModButtonannieProgressiveLivingRestraints: 'Progressive Living Restraints',
 	KDModButtonannieAutoBondageDefault: 'Auto-Bondage Default ON',
 	KDModButtonannieHotkeysEnabled: 'HUD Bondage Hotkeys (Y / U / Del / ;)',
 	KDModButtonannieLeashPullBaseDC: 'Leash Pull Base DC',
@@ -96,6 +97,12 @@ const CONFIG_SCHEMA: ConfigEntryDef[] = [
 		refvar: 'annieReturnBindingsOnKill',
 		default: true,
 		apply: (v) => { AnnieConfig.features.returnBindingsOnKill = !!v; }
+	},
+	{
+		type: 'boolean',
+		refvar: 'annieProgressiveLivingRestraints',
+		default: true,
+		apply: (v) => { AnnieConfig.features.progressiveLivingRestraints = !!v; }
 	},
 	{
 		type: 'boolean',
