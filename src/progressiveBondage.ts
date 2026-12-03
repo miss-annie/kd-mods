@@ -355,7 +355,7 @@ export function attemptSprintSlipLooseStage2(isSprinting: boolean): boolean {
 		const worn = findWornItem(channel.restraintName);
 		if (!worn || worn.lock || (worn.tightness || 0) > 1) continue;
 
-		const restraintObj = typeof KDRestraintsByName !== 'undefined' ? KDRestraintsByName[channel.restraintName] : worn;
+		const restraintObj = resolveRestraintDef(channel.restraintName, worn);
 		const enemy = channel.attackerId !== -1 && typeof KinkyDungeonEntities !== 'undefined'
 			? KinkyDungeonEntities.find(e => e.id === channel.attackerId)
 			: null;
@@ -402,8 +402,8 @@ export function attemptSprintSlipLooseStage2(isSprinting: boolean): boolean {
  */
 function advanceChannel(channel: BondageChannel, attacker: any, target: any, restraint?: any): void {
 	const targetEntity = target || KinkyDungeonPlayerEntity;
-	const restraintObj = restraint || (KDRestraintsByName ? KDRestraintsByName[channel.restraintName] : null);
-	const restraintName = restraintObj && KDGetRestraintName ? KDGetRestraintName(restraintObj) : channel.restraintName;
+	const restraintObj = restraint || resolveRestraintDef(channel.restraintName);
+	const restraintName = restraintObj && typeof KDGetRestraintName === 'function' ? KDGetRestraintName(restraintObj) : channel.restraintName;
 	const enemyName = attacker ? (attacker.Enemy?.name || 'Enemy') : (channel.livingName || 'You');
 	const targetVuln = getVulnerabilityScore(targetEntity);
 	const skills = getAnnieSkills();
@@ -656,8 +656,23 @@ function getEnemyDisplayName(enemy: any): string {
 	return enemy?.Enemy?.name || 'Attacker';
 }
 
+function resolveRestraintDef(restraintName: string, fallback?: any): any {
+	if (typeof KinkyDungeonGetRestraintByName === 'function') {
+		const res = KinkyDungeonGetRestraintByName(restraintName);
+		if (res) return res;
+	}
+	if (typeof KDRestraintsByName !== 'undefined' && KDRestraintsByName[restraintName]) {
+		return KDRestraintsByName[restraintName];
+	}
+	if (fallback && typeof KDRestraint === 'function') {
+		const def = KDRestraint(fallback);
+		if (def) return def;
+	}
+	return fallback || undefined;
+}
+
 function getRestraintDisplayName(restraintName: string): { restraintObj: any; displayName: string } {
-	const restraintObj = typeof KDRestraintsByName !== 'undefined' ? KDRestraintsByName[restraintName] : undefined;
+	const restraintObj = resolveRestraintDef(restraintName);
 	const displayName = typeof KDGetRestraintName === 'function' && restraintObj ? KDGetRestraintName(restraintObj) : restraintName;
 	return { restraintObj, displayName };
 }

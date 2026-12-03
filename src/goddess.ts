@@ -95,7 +95,16 @@ export function extractRestraintDomains(restraintOrType: any): GoddessDomain[] {
 			matched.add(direct);
 			return Array.from(matched);
 		}
-		if (typeof KDRestraintsByName !== 'undefined' && KDRestraintsByName[restraintOrType]) {
+		if (typeof KinkyDungeonGetRestraintByName === 'function') {
+			const resolved = KinkyDungeonGetRestraintByName(restraintOrType);
+			if (resolved) {
+				restraintOrType = resolved;
+			} else if (typeof KDRestraintsByName !== 'undefined' && KDRestraintsByName[restraintOrType]) {
+				restraintOrType = KDRestraintsByName[restraintOrType];
+			} else {
+				return [];
+			}
+		} else if (typeof KDRestraintsByName !== 'undefined' && KDRestraintsByName[restraintOrType]) {
 			restraintOrType = KDRestraintsByName[restraintOrType];
 		} else {
 			return [];

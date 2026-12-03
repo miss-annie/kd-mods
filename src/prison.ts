@@ -458,7 +458,7 @@ function hookPrisonGuards(): void {
 			const restraintDef = entry
 				? (typeof KinkyDungeonGetRestraintByName === 'function'
 					? KinkyDungeonGetRestraintByName(entry.item)
-					: KDRestraintsByName?.[entry.item])
+					: (typeof KDRestraintsByName !== 'undefined' ? KDRestraintsByName[entry.item] : null))
 				: null;
 
 			if (!restraintDef) {
