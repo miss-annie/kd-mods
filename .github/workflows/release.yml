@@ -1,0 +1,68 @@
+name: Release Mod Archive
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Sync modbuild from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const ver = process.env.TAG_NAME.replace(/^v/, "");
+            const mod = JSON.parse(fs.readFileSync("mod.json", "utf8"));
+            mod.modbuild = ver;
+            fs.writeFileSync("mod.json", JSON.stringify(mod, null, "\t") + "\n");
+          '
+
+      - name: Build and pack mod archive
+        run: npm run mod
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KDAnnieMods-${{ github.ref_name }}
+          path: KDAnnieMods.zip
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "$TAG_NAME" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG_NAME" KDAnnieMods.zip \
+            --title "Mistress Annie's Mods $TAG_NAME" \
+            --generate-notes \
+            $PRERELEASE_FLAG
