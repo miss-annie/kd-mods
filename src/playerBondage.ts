@@ -639,8 +639,11 @@ function commitNpcChannelStage(channel: BondageChannel, enemy: any, def: any, or
 				KDTieUpEnemy(enemy, Math.max(1, Math.round(power * mult * 0.45)), bondageType);
 			}
 			consumeLooseItemFromInventory(pd.itemName || channel.restraintName, 1);
+			const boundItemName = pd.inventoryVariant || channel.restraintName;
 			if (!enemy.items) enemy.items = [];
-			enemy.items.push(pd.inventoryVariant || channel.restraintName);
+			enemy.items.push(boundItemName);
+			if (!enemy.annieInvBondageItems) enemy.annieInvBondageItems = [];
+			enemy.annieInvBondageItems.push(boundItemName);
 			if (typeof KDSoundEnabled === 'function' && KDSoundEnabled() && typeof AudioPlayInstantSoundKD === 'function') {
 				AudioPlayInstantSoundKD(KinkyDungeonRootDirectory + 'Audio/LockLight.ogg');
 			}
@@ -1371,4 +1374,120 @@ export function hookPlayerBondageInputs(): void {
 	if (typeof KDCanApplyBondage === 'function' && !(KDCanApplyBondage as any)._kdAnnieWrapped) {
 		KDCanApplyBondage = wrapCanApply(KDCanApplyBondage);
 	}
+}
+
+const _playerDamagedEnemyIds = new Set<number>();
+const _capturedEnemyIds = new Set<number>();
+
+/**
+ * Resets per-run enemy loot tracking sets on new/loaded game.
+ */
+export function resetEnemyLootTracking(): void {
+	_playerDamagedEnemyIds.clear();
+	_capturedEnemyIds.clear();
+}
+
+/**
+ * Records that the player dealt damage to an enemy (used to confirm player-caused kills).
+ */
+export function recordPlayerDamagedEnemy(enemy: any): void {
+	if (enemy && typeof enemy.id === 'number') {
+		_playerDamagedEnemyIds.add(enemy.id);
+	}
+}
+
+/**
+ * Marks an enemy as captured so its bindings stay on the captive instead of dropping as floor loot.
+ */
+export function handleEnemyCapturedBindings(enemy: any): void {
+	if (!enemy || typeof enemy.id !== 'number') return;
+	_capturedEnemyIds.add(enemy.id);
+
+	// Prevent vanilla KDDropStolenItems from dropping our invBondage restraints off a captured target
+	if (Array.isArray(enemy.annieInvBondageItems) && Array.isArray(enemy.items)) {
+		for (const boundName of enemy.annieInvBondageItems) {
+			const idx = enemy.items.indexOf(boundName);
+			if (idx >= 0) {
+				enemy.items.splice(idx, 1);
+			}
+		}
+		enemy.annieInvBondageItems = [];
+	}
+	logDebug(`Captive [${enemy.id}] marked captured — keeping bindings on target.`);
+}
+
+/**
+ * Drops all physical NPC restraints back onto the floor as loot when a bound target dies from our attack.
+ */
+export function handleEnemyKilledBindingsLoot(enemy: any): number {
+	if (!AnnieConfig.features.returnBindingsOnKill || !enemy || enemy.player || typeof enemy.id !== 'number') {
+		return 0;
+	}
+
+	// Never drop bindings if the target was captured/collected
+	const isCaptured =
+		_capturedEnemyIds.has(enemy.id)
+		|| (enemy.flags && (enemy.flags.cap || 0) > 0)
+		|| Boolean(typeof KDGameData !== 'undefined' && KDGameData?.Collection?.[String(enemy.id)]);
+	if (isCaptured) {
+		return 0;
+	}
+
+	// Only return bindings when the target died from our attack
+	const killedByPlayer = (enemy.playerdmg || 0) > 0 || _playerDamagedEnemyIds.has(enemy.id);
+	if (!killedByPlayer) {
+		return 0;
+	}
+
+	const slotMap = typeof KDGetNPCRestraints === 'function'
+		? KDGetNPCRestraints(enemy.id)
+		: (typeof KDGameData !== 'undefined' ? KDGameData?.NPCRestraints?.[String(enemy.id)] : null);
+	if (!slotMap || typeof slotMap !== 'object') {
+		return 0;
+	}
+
+	const seenIds = new Set<string>();
+	const drops: string[] = [];
+
+	for (const [slotKey, item] of Object.entries<any>(slotMap)) {
+		if (!item || item.conjured) continue;
+		const dropName = item.inventoryVariant || item.name;
+		if (!dropName) continue;
+
+		const dedupeKey = typeof item.id === 'number' && item.id >= 0 ? `id:${item.id}` : `slot:${slotKey}:${dropName}`;
+		if (seenIds.has(dedupeKey)) continue;
+		seenIds.add(dedupeKey);
+		drops.push(dropName);
+	}
+
+	if (drops.length === 0) return 0;
+
+	const ground = typeof KDMapData !== 'undefined' ? KDMapData?.GroundItems : undefined;
+	if (Array.isArray(ground)) {
+		for (const name of drops) {
+			ground.push({ x: enemy.x, y: enemy.y, name });
+		}
+	}
+
+	// Clear slot bindings so they cannot double-drop
+	if (typeof KDGameData !== 'undefined' && KDGameData?.NPCRestraints?.[String(enemy.id)]) {
+		delete KDGameData.NPCRestraints[String(enemy.id)];
+	} else if (typeof KDSetNPCRestraint === 'function') {
+		for (const slotKey of Object.keys(slotMap)) {
+			KDSetNPCRestraint(enemy.id, slotKey, undefined);
+		}
+	}
+
+	logDebug(`Returned ${drops.length} binding(s) as loot from killed target [${enemy.id}]: ${drops.join(', ')}`);
+	emitNarrative(`Your bindings scatter onto the floor from ${getEnemyDisplayName(enemy)}.`, '#ffdd88', 4, 2);
+	return drops.length;
+}
+
+/**
+ * Cleans up per-enemy damage/capture tracking once an entity is removed from the floor.
+ */
+export function cleanupEnemyTrackingOnRemove(enemy: any): void {
+	if (!enemy || typeof enemy.id !== 'number') return;
+	_playerDamagedEnemyIds.delete(enemy.id);
+	_capturedEnemyIds.delete(enemy.id);
 }

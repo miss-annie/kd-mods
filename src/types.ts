@@ -254,4 +254,5 @@ declare global {
 	var KinkyDungeonPlayerDamage: any;
 	var KinkyDungeonPlayerWeapon: string;
 	var KinkyDungeonWeapons: Record<string, any>;
+	var KDMapData: any;
 }

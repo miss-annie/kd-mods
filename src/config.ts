@@ -58,7 +58,8 @@ export const AnnieConfig = {
 		enemyCounterplay: true,
 		attemptDecay: true,
 		woundedEnemyBondage: true,
-		rightClickBindAttacks: true
+		rightClickBindAttacks: true,
+		returnBindingsOnKill: true
 	},
 
 	// Player-initiated interruptible bondage & Auto-Bondage settings

@@ -17,8 +17,11 @@ import {
 import { registerModConfig } from './modConfig';
 import {
 	advanceActivePlayerChannelsOnTick,
+	cleanupEnemyTrackingOnRemove,
 	getPlayerChannels,
 	getPrimaryPlayerChannel,
+	handleEnemyCapturedBindings,
+	handleEnemyKilledBindingsLoot,
 	hookPlayerBondageInputs,
 	interruptAutoBondageForTurnDecision,
 	isAutoBondageEnabled,
@@ -26,6 +29,8 @@ import {
 	onPlayerRestraintRemoved,
 	pausePlayerChannel,
 	processPlayerBondageTick,
+	recordPlayerDamagedEnemy,
+	resetEnemyLootTracking,
 	resumePlayerChannel,
 	setAutoBondageEnabled,
 	stopPlayerChannel,
@@ -285,14 +290,26 @@ function registerGameplayEventListeners(): void {
 	registerGenericListener('afterDamageEnemy', 'KDAnnieCounterplayHit', (_e, data) => {
 		if (!data?.miss && data?.enemy && (!data.faction || data.faction === 'Player')) {
 			interruptAttackerStage1OnHit(data.enemy, data.dmg || 0);
+			if ((data.dmg || 0) > 0) {
+				recordPlayerDamagedEnemy(data.enemy);
+			}
 		}
 	});
 
-	for (const ev of ['kill', 'removeEnemy', 'capture']) {
-		registerGenericListener(ev, `KDAnnieClearAttacker_${ev}`, (_e, data) => {
-			clearEnemyChannelsByAttacker(data?.enemy?.id);
-		});
-	}
+	registerGenericListener('capture', 'KDAnnieClearAttacker_capture', (_e, data) => {
+		clearEnemyChannelsByAttacker(data?.enemy?.id);
+		handleEnemyCapturedBindings(data?.enemy);
+	});
+
+	registerGenericListener('kill', 'KDAnnieClearAttacker_kill', (_e, data) => {
+		clearEnemyChannelsByAttacker(data?.enemy?.id);
+		handleEnemyKilledBindingsLoot(data?.enemy);
+	});
+
+	registerGenericListener('removeEnemy', 'KDAnnieClearAttacker_removeEnemy', (_e, data) => {
+		clearEnemyChannelsByAttacker(data?.enemy?.id);
+		cleanupEnemyTrackingOnRemove(data?.enemy);
+	});
 
 	registerGenericListener('playerMove', 'KDAnniePlayerMove', (_e, data) => {
 		if (data && data.sprint && !data.cancelmove && data.willing !== false) {
@@ -337,6 +354,7 @@ function registerEventListeners(): void {
 
 	// 2. Hook afterNewGame
 	registerGenericListener('afterNewGame', 'KDAnnieNewGame', () => {
+		resetEnemyLootTracking();
 		initializeModHooks();
 		if (AnnieConfig.debugLog) {
 			console.log('[KDAnnieMods] New Game started. Progressive Restraints, Goddesses, Prison & Interruptible Bondage active.');
@@ -345,6 +363,7 @@ function registerEventListeners(): void {
 
 	// 3. Hook afterLoadGame
 	registerGenericListener('afterLoadGame', 'KDAnnieLoadGame', () => {
+		resetEnemyLootTracking();
 		initializeModHooks();
 		if (AnnieConfig.debugLog) {
 			console.log('[KDAnnieMods] Game loaded. Progressive Restraints, Goddesses, Prison & Interruptible Bondage active.');

@@ -18,6 +18,7 @@ const MOD_CONFIG_TEXTS: Record<string, string> = {
 	KDModButtonannieAttemptDecay: 'Decay Stalled Enemy Attempts',
 	KDModButtonannieWoundedEnemyBondage: 'Wounded Enemy Tying (<=50% HP)',
 	KDModButtonannieRightClickBindAttacks: 'Right-Click Binding Attacks Menu',
+	KDModButtonannieReturnBindingsOnKill: 'Return Bindings as Loot on Kill',
 	KDModButtonannieAutoBondageDefault: 'Auto-Bondage Default ON',
 	KDModButtonannieHotkeysEnabled: 'HUD Bondage Hotkeys (Y / U / Del / ;)',
 	KDModButtonannieLeashPullBaseDC: 'Leash Pull Base DC',
@@ -89,6 +90,12 @@ const CONFIG_SCHEMA: ConfigEntryDef[] = [
 		refvar: 'annieRightClickBindAttacks',
 		default: true,
 		apply: (v) => { AnnieConfig.features.rightClickBindAttacks = !!v; }
+	},
+	{
+		type: 'boolean',
+		refvar: 'annieReturnBindingsOnKill',
+		default: true,
+		apply: (v) => { AnnieConfig.features.returnBindingsOnKill = !!v; }
 	},
 	{
 		type: 'boolean',
