@@ -13,9 +13,9 @@
   "author": "Mistress Annie",
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^22.13.9",
+    "@types/node": "^26.6.6",
     "esbuild": "^0.28.2",
-    "fflate": "^0.8.2",
+    "fflate": "^0.8.3",
     "typescript": "^5.9.3"
   }
 }
