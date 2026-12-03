@@ -142,18 +142,39 @@ const CONFIG_SCHEMA: ConfigEntryDef[] = [
 	}
 ];
 
-/**
- * Syncs stored KDModSettings['AnnieMods'] values back into AnnieConfig (filling defaults if absent).
- */
-export function applyModConfigSettings(): void {
+function getModSettingsRoot(): Record<string, Record<string, any>> {
+	// KD declares KDModSettings with top-level `let` (lexical global, not on globalThis)
+	if (typeof KDModSettings !== 'undefined' && KDModSettings && typeof KDModSettings === 'object') {
+		return KDModSettings;
+	}
 	const g = globalThis as any;
 	if (!g.KDModSettings || typeof g.KDModSettings !== 'object') {
 		g.KDModSettings = {};
 	}
-	if (!g.KDModSettings[MOD_TAB] || typeof g.KDModSettings[MOD_TAB] !== 'object') {
-		g.KDModSettings[MOD_TAB] = {};
+	return g.KDModSettings;
+}
+
+function getModConfigsRoot(): Record<string, any[]> {
+	// KD declares KDModConfigs with top-level `let` (lexical global, not on globalThis)
+	if (typeof KDModConfigs !== 'undefined' && KDModConfigs && typeof KDModConfigs === 'object') {
+		return KDModConfigs;
 	}
-	const store = g.KDModSettings[MOD_TAB];
+	const g = globalThis as any;
+	if (!g.KDModConfigs || typeof g.KDModConfigs !== 'object') {
+		g.KDModConfigs = {};
+	}
+	return g.KDModConfigs;
+}
+
+/**
+ * Syncs stored KDModSettings['AnnieMods'] values back into AnnieConfig (filling defaults if absent).
+ */
+export function applyModConfigSettings(): void {
+	const root = getModSettingsRoot();
+	if (!root[MOD_TAB] || typeof root[MOD_TAB] !== 'object') {
+		root[MOD_TAB] = {};
+	}
+	const store = root[MOD_TAB];
 
 	for (const entry of CONFIG_SCHEMA) {
 		if (store[entry.refvar] === undefined) {
@@ -170,11 +191,8 @@ export function applyModConfigSettings(): void {
 export function registerModConfig(): void {
 	registerModTexts(MOD_CONFIG_TEXTS);
 
-	const g = globalThis as any;
-	if (!g.KDModConfigs || typeof g.KDModConfigs !== 'object') {
-		g.KDModConfigs = {};
-	}
-	g.KDModConfigs[MOD_TAB] = CONFIG_SCHEMA.map(({ apply: _apply, ...uiProps }) => ({ ...uiProps }));
+	const configs = getModConfigsRoot();
+	configs[MOD_TAB] = CONFIG_SCHEMA.map(({ apply: _apply, ...uiProps }) => ({ ...uiProps }));
 
 	applyModConfigSettings();
 
