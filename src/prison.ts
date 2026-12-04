@@ -16,6 +16,7 @@ import {
 	startOrAdvanceChannel
 } from './progressiveBondage';
 import { awardEscapeXP, getAnnieSkills } from './skills';
+import { getEnemyDisplayName } from './displayNames';
 
 let _isSprintingThisMove = false;
 
@@ -213,7 +214,7 @@ function hookMovementAndTether(): void {
 
 						awardEscapeXP(AnnieConfig.prison.leashPull.escapeXP, false, false, restraintDef);
 
-						const holderName = leasher?.Enemy?.name;
+						const holderName = leasher ? getEnemyDisplayName(leasher, '') : '';
 						logDebug(`Leash pull succeeded (holder=${holderName || 'anchor'}, Roll ${result.roll} vs DC ${result.dc})`);
 						if (typeof KinkyDungeonSendTextMessage === 'function') {
 							const text = holderName
@@ -317,7 +318,7 @@ function hookPrisonGuards(): void {
 					guard.CurrentAction = 'jailWander';
 					if (typeof KDGameData !== 'undefined') KDGameData.GuardApplyTime = 0;
 					if (typeof KinkyDungeonSendTextMessage === 'function') {
-						KinkyDungeonSendTextMessage(4, `${guard.Enemy?.name || 'Guard'} inspects your restraints and leaves them as they are.`, '#dddd88', 2);
+						KinkyDungeonSendTextMessage(4, `${getEnemyDisplayName(guard, 'The guard')} inspects your restraints and leaves them as they are.`, '#dddd88', 2);
 					}
 				} else {
 					const isLockable = typeof KinkyDungeonIsLockable !== 'function' || KinkyDungeonIsLockable(newRestraint);
@@ -497,7 +498,7 @@ function hookParoleAggro(): void {
 					if (lastLog !== tick) {
 						if (typeof KDGameData !== 'undefined') KDGameData.AnnieLastStealthLogTurn = tick;
 						if (typeof KinkyDungeonSendTextMessage === 'function') {
-							const watcherName = data?.enemy?.Enemy?.name || 'the guard';
+							const watcherName = getEnemyDisplayName(data?.enemy, 'the guard');
 							KinkyDungeonSendTextMessage(
 								4,
 								`You move subtly enough during parole that ${watcherName} suspects nothing.`,
@@ -533,7 +534,7 @@ export function handleJailEventCleanup(): void {
 
 	if (typeof KinkyDungeonSendTextMessage === 'function') {
 		if (hasZeroResistance()) {
-			KinkyDungeonSendTextMessage(5, 'Annie yields completely to her captors without struggle.', '#e7a1ff', 2);
+			KinkyDungeonSendTextMessage(5, 'You yield completely to your captors without a struggle.', '#e7a1ff', 2);
 		} else {
 			const mindset = getMindsetModifiers();
 			if (mindset.prisonerMod >= 2) {

@@ -8,6 +8,13 @@ import { getVulnerabilityScore, calculateStageTurns } from './vulnerability';
 import { awardBondageXP, awardEscapeXP, getAnnieSkills } from './skills';
 import { getMindsetModifiers } from './goddess';
 import { checkSprintSlip } from './dice';
+import {
+	getEnemyDisplayName,
+	getLockDisplayName,
+	getRestraintDisplayNameText,
+	resolveRestraintDef,
+	withIndefiniteArticle
+} from './displayNames';
 
 export interface ChannelStartOptions {
 	applyVariant?: any;
@@ -110,18 +117,17 @@ export function startOrAdvanceChannel(
 		};
 		channels[channelKey] = channel;
 
-		const enemyName = attacker ? (attacker.Enemy?.name || 'Enemy') : (channel.livingName || 'You');
-		const restraintName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(restraint) : restraint.name;
-		const verb = initialStage === 'apply' ? 'fitting' : (initialStage === 'tighten' ? 'tightening' : 'locking');
+		const enemyName = attacker ? getEnemyDisplayName(attacker, 'An attacker') : (channel.livingName || 'You');
+		const restraintName = getRestraintDisplayNameText(restraint.name, restraint);
 
 		logDebug(`Channel started [${channel.channelId}] stage=${initialStage} (${channel.stageProgress}/${channel.stageMaxProgress} turns)`);
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
-			KinkyDungeonSendTextMessage(
-				4,
-				`${enemyName} begins ${verb} ${restraintName}...`,
-				'#e7a1ff',
-				2
-			);
+			const msg = initialStage === 'apply'
+				? `${enemyName} begins fitting ${withIndefiniteArticle(restraintName)} onto you...`
+				: (initialStage === 'tighten'
+					? `${enemyName} begins tightening your ${restraintName}...`
+					: `${enemyName} begins locking your ${restraintName}...`);
+			KinkyDungeonSendTextMessage(4, msg, '#e7a1ff', 2);
 		}
 		return;
 	}
@@ -187,8 +193,8 @@ export function startLivingRestraintChannel(
 	if (!restraint || !restraint.name) return false;
 
 	const targetEntity = target || KinkyDungeonPlayerEntity;
-	const livingName = extra?.livingName || enemy?.Enemy?.name || 'Living restraint';
-	const restraintName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(restraint) : restraint.name;
+	const livingName = extra?.livingName || getEnemyDisplayName(enemy, 'A living restraint');
+	const restraintName = getRestraintDisplayNameText(restraint.name, restraint);
 
 	// Equip immediately onto the single slot with tightness 0 and unlocked
 	if (typeof KinkyDungeonAddRestraintIfWeaker === 'function') {
@@ -253,12 +259,10 @@ export function startLivingRestraintChannel(
 	awardChannelStageXP(channels[channelKey], 20, restraint);
 	logDebug(`Living restraint [${channelKey}] latched loosely (tighten=${tightenTurns} turns, lock=${lockType || 'none'}, collar=${extra?.sourceCollarName || 'none'}).`);
 	if (typeof KinkyDungeonSendTextMessage === 'function') {
-		KinkyDungeonSendTextMessage(
-			5,
-			`${livingName} latches loosely onto you as ${restraintName}!`,
-			'#ffaa44',
-			2
-		);
+		const msg = extra?.sourceCollarName
+			? `Your ${livingName} spreads ${withIndefiniteArticle(restraintName)} loosely onto you!`
+			: `${livingName} latches loosely onto you!`;
+		KinkyDungeonSendTextMessage(5, msg, '#ffaa44', 2);
 	}
 	return true;
 }
@@ -296,8 +300,8 @@ export function startLivingLockChannel(
 
 	const targetEntity = target || KinkyDungeonPlayerEntity;
 	const restraintObj = typeof KDRestraint === 'function' ? (KDRestraint(wornItem) || wornItem) : wornItem;
-	const livingName = extra?.livingName || enemy?.Enemy?.name || 'Living Lock';
-	const restraintName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(restraintObj) : wornItem.name;
+	const livingName = extra?.livingName || getEnemyDisplayName(enemy, 'A living lock');
+	const restraintName = getRestraintDisplayNameText(wornItem.name, restraintObj);
 
 	const channels = getActiveChannels();
 	const channelKey = `living_lock_${wornItem.name}`;
@@ -329,12 +333,11 @@ export function startLivingLockChannel(
 
 	logDebug(`Living lock [${channelKey}] latched onto ${wornItem.name} (lock=${lockType}, turns=${lockTurns}).`);
 	if (typeof KinkyDungeonSendTextMessage === 'function') {
-		KinkyDungeonSendTextMessage(
-			5,
-			`${livingName} clings to your ${restraintName}, working its clasp shut!`,
-			'#ff9944',
-			2
-		);
+		const lockName = getLockDisplayName(lockType);
+		const msg = extra?.sourceCollarName
+			? `Your ${livingName} begins forming ${withIndefiniteArticle(lockName)} on your ${restraintName}!`
+			: `${livingName} clings to your ${restraintName}, working its clasp shut!`;
+		KinkyDungeonSendTextMessage(5, msg, '#ff9944', 2);
 	}
 	return true;
 }
@@ -403,8 +406,8 @@ export function attemptSprintSlipLooseStage2(isSprinting: boolean): boolean {
 function advanceChannel(channel: BondageChannel, attacker: any, target: any, restraint?: any): void {
 	const targetEntity = target || KinkyDungeonPlayerEntity;
 	const restraintObj = restraint || resolveRestraintDef(channel.restraintName);
-	const restraintName = restraintObj && typeof KDGetRestraintName === 'function' ? KDGetRestraintName(restraintObj) : channel.restraintName;
-	const enemyName = attacker ? (attacker.Enemy?.name || 'Enemy') : (channel.livingName || 'You');
+	const restraintName = getRestraintDisplayNameText(channel.restraintName, restraintObj);
+	const enemyName = attacker ? getEnemyDisplayName(attacker, 'An attacker') : (channel.livingName || 'You');
 	const targetVuln = getVulnerabilityScore(targetEntity);
 	const skills = getAnnieSkills();
 	const binderLevel = channel.attackerId === -1 ? skills.bondageLevel : (attacker?.Enemy?.power || 1);
@@ -419,15 +422,28 @@ function advanceChannel(channel: BondageChannel, attacker: any, target: any, res
 	if (channel.stageProgress >= channel.stageMaxProgress) {
 		handleStageCompletion(channel, attacker, targetEntity, restraintObj, restraintName, targetVuln, binderLevel);
 	} else {
-		const actionVerb = channel.stage === 'apply' ? 'fitting' : (channel.stage === 'tighten' ? 'tightening' : 'locking');
 		logDebug(`Channel progress [${channel.channelId}] stage=${channel.stage} (${channel.stageProgress}/${channel.stageMaxProgress})`);
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
-			KinkyDungeonSendTextMessage(
-				3,
-				`${enemyName} keeps ${actionVerb} ${restraintName}...`,
-				'#ffcc66',
-				1
-			);
+			let msg: string;
+			if (channel.source === 'living') {
+				if (channel.stage === 'tighten') {
+					msg = `Your ${restraintName} pulls tighter around you...`;
+				} else if (channel.sourceCollarName) {
+					const lockName = getLockDisplayName(channel.lockType);
+					msg = `Your ${enemyName} keeps forming ${withIndefiniteArticle(lockName)} on your ${restraintName}...`;
+				} else if (channel.channelId.startsWith('living_lock_')) {
+					msg = `${enemyName} keeps working its clasp shut on your ${restraintName}...`;
+				} else {
+					msg = `Your ${restraintName} works its clasp shut...`;
+				}
+			} else if (channel.stage === 'apply') {
+				msg = `${enemyName} keeps fitting ${restraintName} onto you...`;
+			} else if (channel.stage === 'tighten') {
+				msg = `${enemyName} keeps tightening your ${restraintName}...`;
+			} else {
+				msg = `${enemyName} keeps working the lock on your ${restraintName}...`;
+			}
+			KinkyDungeonSendTextMessage(3, msg, '#ffcc66', 1);
 		}
 	}
 }
@@ -458,7 +474,7 @@ function handleStageCompletion(
 	targetVuln: number,
 	binderLevel: number
 ): void {
-	const enemyName = attacker ? (attacker.Enemy?.name || 'Enemy') : (channel.livingName || 'You');
+	const enemyName = attacker ? getEnemyDisplayName(attacker, 'An attacker') : (channel.livingName || 'You');
 	const channels = getActiveChannels();
 	const isPlayerBinder = channel.attackerId === -1;
 
@@ -516,7 +532,7 @@ function handleStageCompletion(
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
 			KinkyDungeonSendTextMessage(
 				5,
-				`${enemyName} fitted ${restraintName} loosely!`,
+				`${enemyName} slips ${withIndefiniteArticle(restraintName)} loosely onto you!`,
 				'#ffaa44',
 				2
 			);
@@ -551,12 +567,10 @@ function handleStageCompletion(
 
 		logDebug(`Stage 2 (tighten) complete for [${channel.channelId}]`);
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
-			KinkyDungeonSendTextMessage(
-				5,
-				`${enemyName} tightened ${restraintName} securely!`,
-				'#ff5555',
-				2
-			);
+			const msg = channel.source === 'living'
+				? `Your ${restraintName} cinches down tightly around you!`
+				: `${enemyName} pulls your ${restraintName} tight!`;
+			KinkyDungeonSendTextMessage(5, msg, '#ff5555', 2);
 		}
 
 		// Transition to Stage 3: Lock (only if lock specified and item is lockable), else finish
@@ -603,9 +617,27 @@ function handleStageCompletion(
 
 		logDebug(`Stage 3 (lock) complete for [${channel.channelId}] with lock=${channel.lockType} (wasLoose=${wasLoose}, haltedTighten=${haltedTighten})`);
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
-			const msg = wasLoose && haltedTighten > 0
-				? `*CLICK!* ${enemyName} locked your loose ${restraintName} with a ${channel.lockType} — it can no longer tighten further!`
-				: `*CLICK!* ${enemyName} locked your ${restraintName} with a ${channel.lockType}!`;
+			const lockName = withIndefiniteArticle(getLockDisplayName(channel.lockType));
+			let msg: string;
+			if (channel.source === 'living') {
+				if (channel.sourceCollarName) {
+					msg = wasLoose && haltedTighten > 0
+						? `*CLICK!* Your ${enemyName} seals your loose ${restraintName} with ${lockName} — it can no longer tighten!`
+						: `*CLICK!* Your ${enemyName} seals your ${restraintName} with ${lockName}!`;
+				} else if (channel.channelId.startsWith('living_lock_')) {
+					msg = wasLoose && haltedTighten > 0
+						? `*CLICK!* ${enemyName} snaps ${lockName} onto your loose ${restraintName} — it can no longer tighten!`
+						: `*CLICK!* ${enemyName} snaps ${lockName} onto your ${restraintName}!`;
+				} else {
+					msg = wasLoose && haltedTighten > 0
+						? `*CLICK!* Your loose ${restraintName} snaps shut with ${lockName} — it can no longer tighten!`
+						: `*CLICK!* Your ${restraintName} snaps shut with ${lockName}!`;
+				}
+			} else {
+				msg = wasLoose && haltedTighten > 0
+					? `*CLICK!* ${enemyName} locks your loose ${restraintName} with ${lockName} — it can no longer tighten!`
+					: `*CLICK!* ${enemyName} locks your ${restraintName} with ${lockName}!`;
+			}
 			KinkyDungeonSendTextMessage(
 				6,
 				msg,
@@ -652,28 +684,9 @@ export function tagRestraintProvenance(restraintName: string, appliedBy: string,
 	}
 }
 
-function getEnemyDisplayName(enemy: any): string {
-	return enemy?.Enemy?.name || 'Attacker';
-}
-
-function resolveRestraintDef(restraintName: string, fallback?: any): any {
-	if (typeof KinkyDungeonGetRestraintByName === 'function') {
-		const res = KinkyDungeonGetRestraintByName(restraintName);
-		if (res) return res;
-	}
-	if (typeof KDRestraintsByName !== 'undefined' && KDRestraintsByName[restraintName]) {
-		return KDRestraintsByName[restraintName];
-	}
-	if (fallback && typeof KDRestraint === 'function') {
-		const def = KDRestraint(fallback);
-		if (def) return def;
-	}
-	return fallback || undefined;
-}
-
 function getRestraintDisplayName(restraintName: string): { restraintObj: any; displayName: string } {
 	const restraintObj = resolveRestraintDef(restraintName);
-	const displayName = typeof KDGetRestraintName === 'function' && restraintObj ? KDGetRestraintName(restraintObj) : restraintName;
+	const displayName = getRestraintDisplayNameText(restraintName, restraintObj);
 	return { restraintObj, displayName };
 }
 
@@ -834,8 +847,8 @@ function applyChannelDecayIfStalled(
 
 	if (typeof KinkyDungeonSendTextMessage === 'function') {
 		const msg = channel.stage === 'apply'
-			? `You shake off ${enemyName}'s abandoned grip with ${restraintName}.`
-			: `You ease the slack from ${enemyName}'s stalled ${restraintName}.`;
+			? `You shake off ${enemyName}'s grip before ${restraintName} can be fitted.`
+			: `You ease free of ${enemyName}'s stalled hold on your ${restraintName}.`;
 		KinkyDungeonSendTextMessage(2, msg, '#88ff88', 2);
 	}
 	logDebug(`Channel [${channel.channelId}] stage=${channel.stage} cleared after decaying to 0.`);
@@ -867,9 +880,10 @@ export function processTurnTickChannels(): void {
 			if (channel.sourceCollarName) {
 				if (!findWornItem(channel.sourceCollarName)) {
 					const { displayName: rName } = getRestraintDisplayName(channel.restraintName);
+					const collarDisplay = channel.livingName || getRestraintDisplayNameText(channel.sourceCollarName);
 					logDebug(`Collar-linked living channel [${channel.channelId}] cancelled — collar ${channel.sourceCollarName} removed.`);
 					if (typeof KinkyDungeonSendTextMessage === 'function') {
-						KinkyDungeonSendTextMessage(4, `With ${channel.livingName || channel.sourceCollarName} removed, your ${rName} goes still!`, '#88ff88', 2);
+						KinkyDungeonSendTextMessage(4, `With your ${collarDisplay} removed, your ${rName} goes still!`, '#88ff88', 2);
 					}
 					delete channels[key];
 					continue;
@@ -947,7 +961,7 @@ export function processTurnTickChannels(): void {
 				} else if (typeof KinkyDungeonSendTextMessage === 'function') {
 					KinkyDungeonSendTextMessage(
 						3,
-						`You stepped out of reach before ${restraintName} could be applied!`,
+						`You step out of reach before ${enemyName} can fit ${restraintName}!`,
 						'#88ff88',
 						2
 					);

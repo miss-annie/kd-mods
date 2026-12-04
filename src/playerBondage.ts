@@ -7,6 +7,12 @@
  */
 
 import { AnnieConfig, getRestraintSize, logDebug } from './config';
+import {
+	getEnemyDisplayName as resolveEnemyDisplayName,
+	getLockDisplayName,
+	getRestraintDisplayNameText,
+	withIndefiniteArticle
+} from './displayNames';
 import { getProficiencyBonus, rollD20 } from './dice';
 import { getRestraintGoddessAffinity } from './goddess';
 import { awardBondageXP, getAnnieSkills, getMaterialMasteryTier } from './skills';
@@ -81,18 +87,11 @@ function getRestraintDef(name: string): any {
 }
 
 export function getDisplayRestraintName(restraintName: string, def?: any): string {
-	const r = def || getRestraintDef(restraintName);
-	if (typeof KDGetRestraintName === 'function' && r) {
-		return KDGetRestraintName(r);
-	}
-	if (typeof KDGetItemNameString === 'function') {
-		return KDGetItemNameString(restraintName);
-	}
-	return restraintName;
+	return getRestraintDisplayNameText(restraintName, def || getRestraintDef(restraintName));
 }
 
 function getEnemyDisplayName(enemy: any): string {
-	return enemy?.Enemy?.name || 'target';
+	return resolveEnemyDisplayName(enemy, 'target');
 }
 
 function getStageColor(stage: BondageChannel['stage']): string {
@@ -602,7 +601,7 @@ function commitSelfChannelStage(channel: BondageChannel, def: any): void {
 			worn.annieData.lockedBy = 'self';
 		}
 		awardChannelStageXP(channel, 60, def);
-		emitNarrative(`A sharp click seals the ${channel.lockType} lock on your ${restraintName}.`, '#ff6666', 5, 3);
+		emitNarrative(`*CLICK!* You seal ${withIndefiniteArticle(getLockDisplayName(channel.lockType))} onto your ${restraintName}.`, '#ff6666', 5, 3);
 		delete channels[channel.channelId];
 		if (typeof KDGameData !== 'undefined' && KDGameData.AnnieSelectedChannelId === channel.channelId) {
 			delete KDGameData.AnnieSelectedChannelId;
@@ -763,7 +762,7 @@ function commitNpcChannelStage(channel: BondageChannel, enemy: any, def: any, or
 			KDRefreshCharacter.set(KDNPCChar.get(enemy.id), true);
 		}
 		awardChannelStageXP(channel, 60, def);
-		emitNarrative(`You snap the ${channel.lockType} lock shut on ${enemyName}'s ${restraintName}.`, '#ff6666', 5, 3);
+		emitNarrative(`*CLICK!* You snap ${withIndefiniteArticle(getLockDisplayName(channel.lockType))} shut on ${enemyName}'s ${restraintName}.`, '#ff6666', 5, 3);
 		delete channels[channel.channelId];
 		if (typeof KDGameData !== 'undefined' && KDGameData.AnnieSelectedChannelId === channel.channelId) {
 			delete KDGameData.AnnieSelectedChannelId;
@@ -1066,7 +1065,7 @@ function initiatePlayerLockChannel(data: any): boolean {
 	if (channel.stageProgress >= channel.stageMaxProgress) {
 		commitSelfChannelStage(channel, def);
 	} else {
-		emitNarrative(`You position the ${data.type} lock against ${dispName}...`, '#ff6666', 4, 2);
+		emitNarrative(`You position ${withIndefiniteArticle(getLockDisplayName(data.type))} against ${dispName}...`, '#ff6666', 4, 2);
 	}
 
 	syncAutoBondageDelayedAction();

@@ -22,6 +22,7 @@ import { findLivingEnemyById, findWornItem, getActiveChannels } from './progress
 import { getAnnieSkills } from './skills';
 import { BondageChannel } from './types';
 import { BondageReadinessLevel, getEnemyBondageReadiness } from './vulnerability';
+import { getEnemyDisplayName } from './displayNames';
 
 function canUseHudControls(): boolean {
 	return typeof KinkyDungeonControlsEnabled !== 'function' || KinkyDungeonControlsEnabled();
@@ -40,11 +41,11 @@ function getChannelTargetLabel(channel: BondageChannel): string {
 	if (channel.isSelfBondage) return 'Self';
 	if (channel.targetId >= 0 && typeof KDLookupID === 'function') {
 		const target = KDLookupID(channel.targetId);
-		if (target?.Enemy?.name) return target.Enemy.name;
+		if (target) return getEnemyDisplayName(target, 'Target');
 	}
 	if (typeof KinkyDungeonEntities !== 'undefined' && Array.isArray(KinkyDungeonEntities)) {
 		const found = KinkyDungeonEntities.find(e => e && e.id === channel.targetId);
-		if (found?.Enemy?.name) return found.Enemy.name;
+		if (found) return getEnemyDisplayName(found, 'Target');
 	}
 	return 'Target';
 }
@@ -169,7 +170,7 @@ export function drawBondageScreenVulnerabilityCard(targetId?: number): void {
 	const readiness = getEnemyBondageReadiness(enemy, player);
 	const palette = getReadinessPalette(readiness.level);
 	const binderDC = AnnieConfig.bondage.victimEscapeBaseDC + getProficiencyBonus(getAnnieSkills().bondageLevel);
-	const enemyLabel = enemy.CustomName || enemy.Enemy?.name || 'Target';
+	const enemyLabel = getEnemyDisplayName(enemy, 'Target');
 	const hpPct = Math.round(readiness.hpRatio * 100);
 	const vulnPct = Math.round(readiness.vulnScore * 100);
 
@@ -216,7 +217,7 @@ export function drawTargetVulnerabilityHudBanner(): void {
 	const readiness = getEnemyBondageReadiness(enemy, player);
 	const palette = getReadinessPalette(readiness.level);
 	const binderDC = AnnieConfig.bondage.victimEscapeBaseDC + getProficiencyBonus(getAnnieSkills().bondageLevel);
-	const enemyLabel = enemy.CustomName || enemy.Enemy?.name || 'Target';
+	const enemyLabel = getEnemyDisplayName(enemy, 'Target');
 	const hpPct = Math.round(readiness.hpRatio * 100);
 	const vulnPct = Math.round(readiness.vulnScore * 100);
 	const tag = readiness.level === 'helpless' ? 'HELPLESS' : (readiness.level === 'vulnerable' ? 'VULNERABLE' : 'GUARDED');
@@ -335,7 +336,7 @@ function getIncomingSourceLabel(ch: BondageChannel): string {
 	if (ch.source === 'living') {
 		return ch.livingName || 'Living Restraint';
 	}
-	return findLivingEnemyById(ch.attackerId)?.Enemy?.name || 'Attacker';
+	return getEnemyDisplayName(findLivingEnemyById(ch.attackerId), 'Attacker');
 }
 
 /**

@@ -19,6 +19,7 @@ import {
 	stopTighteningChannelsOnRestraint
 } from './progressiveBondage';
 import { registerModConfig } from './modConfig';
+import { getLockDisplayName, getRestraintDisplayNameText } from './displayNames';
 import {
 	advanceActivePlayerChannelsOnTick,
 	cleanupEnemyTrackingOnRemove,
@@ -197,7 +198,7 @@ function hookLivingLocks(): void {
 			_pendingLivingLockEnemy = null;
 
 			if (_activeLivingCollarItem && AnnieConfig.features.progressiveLivingRestraints && lock && item) {
-				const collarLabel = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(_activeLivingCollarItem) : _activeLivingCollarItem.name;
+				const collarLabel = getRestraintDisplayNameText(_activeLivingCollarItem.name, _activeLivingCollarItem);
 				if (startLivingLockChannel(null, KinkyDungeonPlayerEntity, item, lock, {
 					sourceCollarName: _activeLivingCollarItem.name,
 					livingName: collarLabel
@@ -230,8 +231,9 @@ function hookLivingLocks(): void {
 					if (chosen && (chosen.tightness || 0) <= 1) {
 						const stopped = stopTighteningChannelsOnRestraint(chosen);
 						if (stopped > 0 && typeof KinkyDungeonSendTextMessage === 'function') {
-							const rName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(chosen) : chosen.name;
-							KinkyDungeonSendTextMessage(5, `The ${lock} lock clicks shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
+							const rName = getRestraintDisplayNameText(chosen.name, chosen);
+							const lockName = getLockDisplayName(lock);
+							KinkyDungeonSendTextMessage(5, `*CLICK!* The ${lockName} snaps shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
 						}
 					}
 				}
@@ -244,8 +246,9 @@ function hookLivingLocks(): void {
 			if (lock && item && (item.tightness || 0) <= 1) {
 				const stopped = stopTighteningChannelsOnRestraint(item);
 				if (stopped > 0 && typeof KinkyDungeonSendTextMessage === 'function') {
-					const rName = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(item) : item.name;
-					KinkyDungeonSendTextMessage(5, `The ${lock} lock clicks shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
+					const rName = getRestraintDisplayNameText(item.name, item);
+					const lockName = getLockDisplayName(lock);
+					KinkyDungeonSendTextMessage(5, `*CLICK!* The ${lockName} snaps shut on your loose ${rName}, halting any further tightening!`, '#88ffcc', 2);
 				}
 			}
 		};
@@ -272,7 +275,7 @@ function hookLivingCollars(): void {
 			faction?: string
 		): any {
 			if (_activeLivingCollarItem && AnnieConfig.features.progressiveLivingRestraints && !isBypassingLivingCollarAddHook() && restraint) {
-				const collarLabel = typeof KDGetRestraintName === 'function' ? KDGetRestraintName(_activeLivingCollarItem) : _activeLivingCollarItem.name;
+				const collarLabel = getRestraintDisplayNameText(_activeLivingCollarItem.name, _activeLivingCollarItem);
 				const resolvedLock = lock || restraint.DefaultLock || '';
 				if (startLivingRestraintChannel(
 					null,
