@@ -80,6 +80,23 @@ export function startOrAdvanceChannel(
 	const channels = getActiveChannels();
 	const attackerId = attacker ? attacker.id : -1;
 	const targetId = target ? target.id : -1;
+
+	// Keep combat/guard enemies committed to an in-progress restraint before starting a different one.
+	// This prevents hybrid/multi-restraint enemies (e.g. Flame Witch) from alternating between restraints
+	// or abandoning Stage 2/3 tightening/locking once Stage 1 occupies the slot.
+	if (attackerId >= 0) {
+		const activeForAttacker = findActiveChannelByAttacker(attackerId);
+		if (activeForAttacker && activeForAttacker.restraintName !== restraint.name) {
+			if (activeForAttacker.stage !== 'apply' && !findWornItem(activeForAttacker.restraintName)) {
+				delete channels[activeForAttacker.channelId];
+			} else {
+				const existingDef = resolveRestraintDef(activeForAttacker.restraintName);
+				advanceChannel(activeForAttacker, attacker, target, existingDef);
+				return;
+			}
+		}
+	}
+
 	const channelKey = `${attackerId}_${restraint.name}`;
 
 	let channel = channels[channelKey];
@@ -88,7 +105,7 @@ export function startOrAdvanceChannel(
 	const skills = getAnnieSkills();
 	const binderLevel = attackerId === -1 ? skills.bondageLevel : (attacker?.Enemy?.power || 1);
 	const isLockable = typeof KinkyDungeonIsLockable !== 'function' || KinkyDungeonIsLockable(restraint);
-	const resolvedLockType = isLockable ? (lockType || restraint.DefaultLock || 'Padlock') : '';
+	const resolvedLockType = isLockable ? (lockType || restraint.DefaultLock || '') : '';
 
 	// If no channel exists, initiate at requested start stage (defaults to Stage 1 Apply / Fit)
 	if (!channel) {
@@ -121,6 +138,10 @@ export function startOrAdvanceChannel(
 		const restraintName = getRestraintDisplayNameText(restraint.name, restraint);
 
 		logDebug(`Channel started [${channel.channelId}] stage=${initialStage} (${channel.stageProgress}/${channel.stageMaxProgress} turns)`);
+		if (channel.stageProgress >= channel.stageMaxProgress) {
+			handleStageCompletion(channel, attacker, target || KinkyDungeonPlayerEntity, restraint, restraintName, targetVuln, binderLevel);
+			return;
+		}
 		if (typeof KinkyDungeonSendTextMessage === 'function') {
 			const msg = initialStage === 'apply'
 				? `${enemyName} begins fitting ${withIndefiniteArticle(restraintName)} onto you...`
@@ -818,7 +839,8 @@ function applyChannelDecayIfStalled(
 	channels: Record<string, BondageChannel>,
 	enemyName: string,
 	restraintObj: any,
-	restraintName: string
+	restraintName: string,
+	isAdjacentAndActive = false
 ): boolean {
 	if (!AnnieConfig.features.attemptDecay || channel.attackerId === -1) return false;
 
@@ -828,6 +850,13 @@ function applyChannelDecayIfStalled(
 	}
 
 	channel.stalledTurns = (channel.stalledTurns || 0) + 1;
+
+	// If the enemy is still standing right next to Annie and unimpeded (e.g. a hybrid caster like Flame Witch
+	// weaving a spell between bind turns), allow 1 grace turn before decaying so they aren't stuck in a loop.
+	if (isAdjacentAndActive && !channel.paused && channel.stalledTurns < 2) {
+		return false;
+	}
+
 	const { intervalTurns, amount } = getEnemyChannelDecayRule(getAnnieSkills().escapeLevel);
 	if (channel.stalledTurns % Math.max(1, intervalTurns) !== 0) {
 		return false;
@@ -915,6 +944,27 @@ export function processTurnTickChannels(): void {
 			continue;
 		}
 
+		// Clean up Stage 2/3 channels if the restraint was removed outside struggle (e.g., spell, key, cut)
+		// or already fully secured/locked by another source.
+		if (channel.stage !== 'apply') {
+			const worn = findWornItem(channel.restraintName);
+			if (!worn) {
+				logDebug(`Channel [${channel.channelId}] stage=${channel.stage} cleared — restraint no longer worn.`);
+				delete channels[key];
+				continue;
+			}
+			if (channel.stage === 'lock' && worn.lock) {
+				logDebug(`Channel [${channel.channelId}] stage=lock cleared — restraint already locked.`);
+				delete channels[key];
+				continue;
+			}
+			if (channel.stage === 'tighten' && worn.lock && (worn.tightness || 0) <= 1) {
+				logDebug(`Channel [${channel.channelId}] stage=tighten cleared — restraint locked while loose.`);
+				delete channels[key];
+				continue;
+			}
+		}
+
 		const { restraintObj, displayName: restraintName } = getRestraintDisplayName(channel.restraintName);
 		const enemyName = getEnemyDisplayName(enemy);
 		const interruptReason = getEnemyChannelInterruptReason(enemy, channel.stage);
@@ -994,6 +1044,6 @@ export function processTurnTickChannels(): void {
 		}
 
 		// Decay stalled/unsuccessful attempts depending on Escape Mastery level
-		applyChannelDecayIfStalled(channel, channels, enemyName, restraintObj, restraintName);
+		applyChannelDecayIfStalled(channel, channels, enemyName, restraintObj, restraintName, !obstructed);
 	}
 }

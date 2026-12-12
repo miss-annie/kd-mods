@@ -122,11 +122,14 @@ function hookBondageResist(): void {
 			return originalKDRunBondageResist.apply(this, arguments as any);
 		}
 
-		// Target restraint to apply progressively
+		// Target restraint to apply progressively (startOrAdvanceChannel stays committed to any active channel for this attacker)
 		const targetEntry = restraintsToAdd[0];
 		if (targetEntry && targetEntry.r) {
-			const lockType = enemy?.Enemy?.useLock || targetEntry.r.DefaultLock || Lock || 'Padlock';
-			startOrAdvanceChannel(enemy, KinkyDungeonPlayerEntity, targetEntry.r, lockType, faction);
+			const lockType = Lock || enemy?.Enemy?.useLock || targetEntry.r.DefaultLock || '';
+			startOrAdvanceChannel(enemy, KinkyDungeonPlayerEntity, targetEntry.r, lockType, faction, {
+				applyVariant: targetEntry.v,
+				keep: Keep
+			});
 			return [targetEntry];
 		}
 

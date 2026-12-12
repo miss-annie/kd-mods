@@ -325,7 +325,7 @@ function hookPrisonGuards(): void {
 					const lockType = isLockable
 						? (typeof KinkyDungeonGenerateLock === 'function'
 							? KinkyDungeonGenerateLock(true, typeof KDGetEffLevel === 'function' ? KDGetEffLevel() : 1, false, undefined, { enemy: guard })
-							: (newRestraint.DefaultLock || 'Padlock'))
+							: (newRestraint.DefaultLock || 'Red'))
 						: '';
 					const variantObj = jrest.variant && typeof KDApplyVariants !== 'undefined' ? KDApplyVariants[jrest.variant] : undefined;
 
@@ -398,7 +398,7 @@ function hookPrisonGuards(): void {
 				if (oldRestraintItem && !oldRestraintItem.lock && oldDef && (typeof KinkyDungeonIsLockable !== 'function' || KinkyDungeonIsLockable(oldDef))) {
 					const lockType = typeof KinkyDungeonGenerateLock === 'function'
 						? KinkyDungeonGenerateLock(true, typeof KDGetEffLevel === 'function' ? KDGetEffLevel() : 1, false, undefined, { enemy: guard })
-						: (oldDef.DefaultLock || 'Padlock');
+						: (oldDef.DefaultLock || 'Red');
 					startLockOrTightenChannel(guard, player, oldRestraintItem, lockType, faction, 'guard');
 					if (!findActiveChannelByAttacker(guard.id)) {
 						guard.CurrentAction = 'jailWander';
